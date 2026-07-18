@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- [SECURITY H1] CSP（H1b: T5前にインラインJSを外部化して script-src 'self' のみに締める） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>So Dash! 計測</title>
+<link rel="stylesheet" href="css/main.css">
+<style>
+body { padding-bottom: 0; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; }
+
+/* ── ヘッダー ── */
+.t-head { padding: 8px 14px 6px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
+.t-head input, .t-head select { padding: 7px 8px; font-size: 14px; }
+.t-head .nm  { flex: 1.4; min-width: 0; }
+.t-head .ev  { flex: 1;   min-width: 0; }
+.t-head .dt  { flex: 1.1; min-width: 0; }
+
+/* ── メイン表示 ── */
+.t-disp { text-align: center; padding: 8px 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+.t-disp .main { font-size: 42px; font-weight: 600; letter-spacing: 0.02em; }
+.t-disp .lap  { font-size: 14px; color: var(--ink-3); min-height: 20px; }
+
+/* ── ゾーン ── */
+.zones { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.zone { flex: 1; border: none; border-bottom: 2px solid var(--line); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-family: inherit; transition: opacity 0.15s; }
+.zone:last-child { border-bottom: none; }
+.zone .lbl { font-size: 30px; font-weight: 700; letter-spacing: 5px; }
+.zone .sub  { font-size: 14px; }
+.zone[disabled] { opacity: 0.28; pointer-events: none; }
+#z1 { background: var(--actual-bg); color: var(--actual); }
+#z1.stop  { background: var(--slow-bg); color: var(--slow-c); }
+#z1.reset { background: #F1F0EC; color: var(--ink-3); }
+#z2 { background: #FBF3E2; color: #8A5A0B; }
+#z3 { background: var(--target-bg); color: var(--target-c); }
+
+/* ── 保存バー ── */
+.saved-bar { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--target-bg); display: flex; gap: 8px; align-items: center; justify-content: center; }
+.saved-bar span { color: var(--target-c); font-weight: 600; font-size: 14px; }
+a.back { position: absolute; top: 10px; right: 12px; font-size: 12px; color: var(--ink-3); text-decoration: none; }
+
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- ── ヘッダー ── -->
+<div class="t-head">
+  <input class="nm" type="text" id="t-name" list="name-list" placeholder="選手名">
+  <datalist id="name-list"></datalist>
+  <select class="ev" id="t-event">
+    <option value="800">800m</option>
+    <option value="1500">1500m</option>
+    <option value="3000">3000m</option>
+    <option value="">フリー</option>
+  </select>
+  <input class="dt" type="date" id="t-date">
+</div>
+
+<!-- ── メイン表示 ── -->
+<div class="t-disp">
+  <div class="main mono" id="t-main">0:00.00</div>
+  <div class="lap mono"  id="t-lap"></div>
+</div>
+
+<!-- ── ゾーン（計測ボタン）── -->
+<div class="zones" id="zones">
+  <button class="zone" id="z1"><span class="lbl" id="z1-lbl">START</span></button>
+  <button class="zone" id="z2" disabled><span class="lbl">LAP</span><span class="sub mono" id="z2-sub"></span></button>
+  <button class="zone" id="z3" disabled><span class="lbl">RECORD</span></button>
+</div>
+
+<!-- ── 保存バー ── -->
+<div class="saved-bar hidden" id="saved-bar">
+  <span>✓ 保存しました</span>
+  <button class="btn small" id="t-copy">📋 コピーして共有</button>
+  <a class="btn small" href="index.html">アプリを開く</a>
+</div>
+
+<div id="dialog-root"></div>
+
+<script type="module">
+import { storage }         from './js/storage.js';
+import { createStopwatch } from './js/stopwatch.js';
+import { fmtTime, todayStr, newRecord, lapsFromSplits, escapeHtml as esc } from './js/models.js';
+import { serialize }       from './js/sodash-format.js';
+
+const $ = id => document.getElementById(id);
+
+// ── 初期化 ──────────────────────────────────────────────────────────
+await storage.init();
+const profile = await storage.getProfile();
+const names   = await storage.getPlayerNames();
+$('name-list').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+$('t-date').value = todayStr();
+
+// ── ステート ─────────────────────────────────────────────────────────
+let lastResult  = null;
+let savedRecord = null;
+let wakeLock    = null;
+
+// ── ストップウォッチ ──────────────────────────────────────────────────
+const sw = createStopwatch({
+  onTick(ms) { $('t-main').textContent = fmtTime(ms); },
+  onLap(n, split) {
+    $('z2-sub').textContent = '#' + n;
+    $('t-lap').textContent = 'LAP #' + n + ': ' + fmtTime(split);
+    if (navigator.vibrate) navigator.vibrate(50);
+  },
+  onStop(res) {
+    lastResult = res;
+    $('t-main').textContent = fmtTime(res.totalMs);
+    $('t-lap').textContent  = 'GOAL — ' + res.laps.length + ' LAP';
+    if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+    setZone('stopped');
+  },
+  onReset() {
+    $('t-main').textContent = '0:00.00';
+    $('t-lap').textContent  = '';
+    $('z2-sub').textContent = '';
+  }
+});
+
+// ── ゾーン制御 ──────────────────────────────────────────────────────
+function setZone(state) {
+  const z1 = $('z1'), z2 = $('z2'), z3 = $('z3');
+  z1.className = 'zone';
+  if (state === 'idle') {
+    $('z1-lbl').textContent = 'START';
+    z2.disabled = true; z3.disabled = true;
+    $('saved-bar').classList.add('hidden');
+  } else if (state === 'running') {
+    $('z1-lbl').textContent = 'STOP'; z1.classList.add('stop');
+    z2.disabled = false; z3.disabled = true;
+  } else {
+    $('z1-lbl').textContent = 'RESET'; z1.classList.add('reset');
+    z2.disabled = true; z3.disabled = false;
+  }
+}
+
+// ── ゾーン クリック ──────────────────────────────────────────────────
+$('z1').onclick = async () => {
+  const st = sw.getState().state;
+  if (st === 'idle') {
+    if (sw.start()) {
+      setZone('running');
+      savedRecord = null;
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    }
+  } else if (st === 'running') {
+    if (sw.stop()) setZone('stopped');
+  } else {
+    sw.reset(); setZone('idle');
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+};
+
+$('z2').onclick = () => sw.lap();
+
+// ── RECORD ──────────────────────────────────────────────────────────
+$('z3').onclick = () => {
+  if (!lastResult) return;
+  const name    = $('t-name').value.trim();
+  const evLabel = $('t-event').value ? $('t-event').value + 'm' : 'フリー';
+  $('dialog-root').innerHTML = `
+  <div class="dialog-bg"><div class="dialog">
+    <h3>記録しますか？</h3>
+    <p style="font-size:15px">${name ? esc(name) : '<span style="color:var(--slow-c)">選手名が未入力です</span>'}</p>
+    <p style="font-size:22px;font-weight:700" class="mono">${fmtTime(lastResult.totalMs)}</p>
+    <p class="notice">${evLabel} / LAP ${lastResult.laps.length} / ${$('t-date').value.replace(/-/g, '/')}</p>
+    <div class="actions">
+      <button class="btn" id="d-no">No</button>
+      <button class="btn primary" id="d-yes">Yes</button>
+    </div>
+  </div></div>`;
+  $('d-no').onclick = () => { $('dialog-root').innerHTML = ''; };
+  $('d-yes').onclick = async () => {
+    if (!name) { $('dialog-root').innerHTML = ''; $('t-name').focus(); return; }
+    const distanceM = $('t-event').value ? parseInt($('t-event').value, 10) : null;
+    let eventId = null, laps = [];
+    if (distanceM) {
+      const events = await storage.getEvents();
+      const ev = events.find(e => e.distanceM === distanceM);
+      if (ev) eventId = ev.id;
+      const pts = ev && ev.pointsM.length === lastResult.laps.length
+        ? ev.pointsM
+        : lastResult.laps.map((_, i) => Math.round(distanceM * (i + 1) / lastResult.laps.length));
+      laps = lapsFromSplits(lastResult.laps, pts);
+    }
+    const r = newRecord({
+      eventId, totalTimeMs: lastResult.totalMs,
+      runDate: $('t-date').value || todayStr(),
+      laps, rawLapsMs: laps.length ? null : lastResult.laps,
+      inputMethod: 3, measuredBy: profile.name || null, playerName: name
+    });
+    r.distanceM = distanceM;
+    await storage.addRecord(r);
+    await storage.addPlayerName(name);
+    savedRecord = r;
+    $('dialog-root').innerHTML = '';
+    $('saved-bar').classList.remove('hidden');
+    if (navigator.vibrate) navigator.vibrate(80);
+  };
+};
+
+$('t-copy').onclick = async () => {
+  if (!savedRecord) return;
+  const text = serialize(savedRecord, {
+    playerName: savedRecord.playerName,
+    eventLabel: savedRecord.distanceM ? savedRecord.distanceM + 'm' : '',
+    distanceM:  savedRecord.distanceM
+  });
+  try {
+    await navigator.clipboard.writeText(text);
+    $('t-copy').textContent = '✓ コピーしました';
+    setTimeout(() => { $('t-copy').textContent = '📋 コピーして共有'; }, 1800);
+  } catch (e) { prompt('コピーしてください:', text); }
+};
+
+// ── 離脱防止 ──────────────────────────────────────────────────────────
+window.addEventListener('beforeunload', e => {
+  if (sw.getState().state === 'running') { e.preventDefault(); e.returnValue = ''; }
+});
+
+// ── 初期状態 ──────────────────────────────────────────────────────────
+setZone('idle');
+</script>
+</body>
+</html>

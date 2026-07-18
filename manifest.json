@@ -1,0 +1,14 @@
+{
+  "name": "So Dash!",
+  "short_name": "So Dash!",
+  "description": "走りを、見える化。仲間と、記録を残しあう。陸上競技のタイム記録・見える化ツール",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAFAF8",
+  "theme_color": "#FAFAF8",
+  "lang": "ja",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>チームライン — So Dash! ファミリー</title>
+</head>
+<body>
+<main style="font-family:sans-serif;padding:24px;max-width:480px;margin:0 auto">
+  <h1 style="font-size:18px">チームライン</h1>
+  <p style="font-size:14px;color:#555">同じ開発者による部活サポートツール（保護者×運営の連絡）。</p>
+  <p class="notice" style="font-size:13px;color:#888">タップ計測はカウントのみです（個人は記録しません）。</p>
+  <p><a id="cta" href="#">導入・友だち追加（準備中）</a></p>
+  <p style="margin-top:24px;font-size:12px"><a href="../index.html">← So Dash!</a></p>
+</main>
+<script>
+/* [A11] count-only — 誰が押したかは送らない。外部計測タグ禁止 */
+(function () {
+  var SLOT = 'teamline';
+  var DEST = ''; // オーナーがチームライン導入 URL を設定したらここへ
+  var ENDPOINT = ''; // 例: https://<project>.supabase.co/rest/v1/rpc/sd_ad_tap
+  var ANON = ''; // 公開 anon key（設定時のみ。秘密鍵は載せない）
+
+  function go() {
+    if (DEST) location.replace(DEST);
+  }
+
+  function countThenGo() {
+    if (!ENDPOINT || !ANON) { go(); return; }
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) ctrl.abort(); go(); }, 1200);
+    fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'apikey': ANON,
+        'authorization': 'Bearer ' + ANON
+      },
+      body: JSON.stringify({ p_slot: SLOT }),
+      signal: ctrl ? ctrl.signal : undefined,
+      keepalive: true
+    }).catch(function () {}).finally(function () {
+      clearTimeout(t);
+      go();
+    });
+  }
+
+  countThenGo();
+  var cta = document.getElementById('cta');
+  if (cta) cta.addEventListener('click', function (e) {
+    e.preventDefault();
+    countThenGo();
+  });
+})();
+</script>
+</body>
+</html>

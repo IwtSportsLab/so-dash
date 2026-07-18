@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- [SECURITY H1] CSP（H1b: T5前にインラインJSを外部化して script-src 'self' のみに締める） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>So Dash! 管理者ツール</title>
+<link rel="stylesheet" href="css/main.css">
+<style>
+body { padding-bottom: 20px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.stat .n { font-size: 22px; font-weight: 700; }
+.stat .l { font-size: 11px; color: var(--ink-3); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 7px 5px; border-bottom: 1px solid var(--line); text-align: left; }
+th { color: var(--ink-3); font-weight: 500; font-size: 11px; }
+td .del { background: none; border: none; cursor: pointer; color: var(--ink-3); font-size: 14px; }
+.filters { display: flex; gap: 6px; margin-bottom: 8px; }
+.filters select, .filters input { flex: 1; padding: 7px 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header class="app">
+  <h1>So <span class="dash">Dash!</span> <span style="font-size:13px;font-weight:400;color:var(--ink-3)">管理者ツール</span></h1>
+  <a href="index.html" style="font-size:12px;color:var(--ink-3)">← アプリへ</a>
+</header>
+
+<main>
+  <div class="stats">
+    <div class="stat"><div class="n" id="st-records">0</div><div class="l">記録数</div></div>
+    <div class="stat"><div class="n" id="st-players">0</div><div class="l">選手数（この端末で計測）</div></div>
+    <div class="stat"><div class="n" id="st-events">0</div><div class="l">種目数</div></div>
+    <div class="stat"><div class="n" id="st-usage">0 KB</div><div class="l">ストレージ使用量</div></div>
+  </div>
+
+  <div class="card">
+    <h2>記録一覧</h2>
+    <div class="filters">
+      <select id="fl-player"><option value="">全選手</option></select>
+      <select id="fl-event"><option value="">全種目</option></select>
+      <input type="date" id="fl-from" title="開始日">
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>日付</th><th>選手</th><th>種目</th><th>タイム</th><th>入力</th><th></th><th></th></tr></thead>
+        <tbody id="rec-body"></tbody>
+      </table>
+    </div>
+    <p class="notice" id="rec-count" style="margin-top:6px"></p>
+  </div>
+
+  <div class="card">
+    <h2>一括共有</h2>
+    <p class="notice" style="margin-bottom:8px">上のフィルタ結果を SODASH テキストにまとめてコピーします。選手ごとに LINE で送る用。</p>
+    <button class="btn wide" id="bulk-copy">📋 フィルタ結果を一括コピー</button>
+    <p class="notice" id="bulk-msg" style="margin-top:6px"></p>
+  </div>
+
+  <div class="card">
+    <h2>バックアップ</h2>
+    <div class="row">
+      <button class="btn" id="bk-export">⬇ 書き出し (JSON)</button>
+      <label class="btn" style="text-align:center">⬆ 読み込み<input type="file" id="bk-import" accept=".json" style="display:none"></label>
+    </div>
+    <p class="notice" style="margin-top:8px">書き出したファイルは端末変更時の引っ越しに使えます。読み込みは既存データに追記（記録IDで重複除外）します。</p>
+  </div>
+
+  <div class="card">
+    <h2>危険な操作</h2>
+    <button class="btn danger wide" id="clear-all">この端末の全データを削除</button>
+  </div>
+
+  <p class="notice" style="text-align:center">So Dash! Phase 0 — データはこの端末の中だけに保存されています</p>
+</main>
+
+<script type="module">
+import { storage } from './js/storage.js';
+import { fmtTime, escapeHtml as esc } from './js/models.js';
+import { serialize } from './js/sodash-format.js';
+
+const $ = id => document.getElementById(id);
+await storage.init();
+
+let records = [], events = [];
+const methodLabel = { 1: '手入力', 2: '自己', 3: '計測/取込' };
+
+async function load() {
+  records = await storage.getRecords();
+  events = await storage.getEvents();
+  records.sort((a, b) => (b.runDate + b.createdAt).localeCompare(a.runDate + a.createdAt));
+
+  const players = [...new Set(records.map(r => r.playerName).filter(Boolean))];
+  $('st-records').textContent = records.length;
+  $('st-players').textContent = players.length;
+  $('st-events').textContent = events.length;
+  $('st-usage').textContent = (storage.usageBytes() / 1024).toFixed(1) + ' KB';
+
+  $('fl-player').innerHTML = '<option value="">全選手</option>' + players.map(p => `<option>${esc(p)}</option>`).join('');
+  $('fl-event').innerHTML = '<option value="">全種目</option>' + events.map(e => `<option value="${esc(e.id)}">${esc(e.label)}</option>`).join('');
+  render();
+}
+
+function filtered() {
+  const p = $('fl-player').value, e = $('fl-event').value, f = $('fl-from').value;
+  return records.filter(r =>
+    (!p || r.playerName === p) &&
+    (!e || r.eventId === e) &&
+    (!f || r.runDate >= f)
+  );
+}
+
+function eventLabel(r) {
+  const ev = events.find(e => e.id === r.eventId);
+  return ev ? ev.label : (r.distanceM ? r.distanceM + 'm' : '未割当');
+}
+
+function render() {
+  const rows = filtered();
+  $('rec-body').innerHTML = rows.slice(0, 200).map(r => `
+    <tr>
+      <td>${esc(r.runDate).slice(5).replace('-', '/')}</td>
+      <td>${esc(r.playerName || '—')}</td>
+      <td>${esc(eventLabel(r))}</td>
+      <td class="mono"><strong>${fmtTime(r.totalTimeMs)}</strong></td>
+      <td>${methodLabel[r.inputMethod] || ''}</td>
+      <td><button class="del" data-copy="${esc(r.id)}" title="この記録をコピー">📋</button></td>
+      <td><button class="del" data-del="${esc(r.id)}" title="削除">🗑</button></td>
+    </tr>`).join('');
+  $('rec-count').textContent = rows.length + ' 件' + (rows.length > 200 ? '（先頭200件を表示）' : '');
+
+  $('rec-body').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const r = records.find(x => x.id === b.dataset.del);
+    if (!confirm(`${r.playerName || ''} ${fmtTime(r.totalTimeMs)} (${r.runDate}) を削除しますか？`)) return;
+    await storage.deleteRecord(r.id);
+    load();
+  });
+  $('rec-body').querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    const r = records.find(x => x.id === b.dataset.copy);
+    const ev = events.find(e => e.id === r.eventId);
+    const text = serialize(r, { playerName: r.playerName, eventLabel: ev ? ev.label : '', distanceM: ev ? ev.distanceM : r.distanceM });
+    try { await navigator.clipboard.writeText(text); b.textContent = '✓'; setTimeout(() => b.textContent = '📋', 1500); }
+    catch (e) { prompt('コピーしてください:', text); }
+  });
+}
+
+['fl-player', 'fl-event', 'fl-from'].forEach(id => $(id).addEventListener('change', render));
+
+$('bulk-copy').onclick = async () => {
+  const rows = filtered();
+  if (!rows.length) { $('bulk-msg').textContent = '対象がありません'; return; }
+  const text = rows.map(r => {
+    const ev = events.find(e => e.id === r.eventId);
+    return serialize(r, { playerName: r.playerName, eventLabel: ev ? ev.label : '', distanceM: ev ? ev.distanceM : r.distanceM });
+  }).join('\n\n────────────\n\n');
+  try { await navigator.clipboard.writeText(text); $('bulk-msg').textContent = `✓ ${rows.length}件をコピーしました`; }
+  catch (e) { prompt('コピーしてください:', text); }
+};
+
+$('bk-export').onclick = () => {
+  const dump = storage.exportAll();
+  const blob = new Blob([JSON.stringify(dump, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'sodash-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+};
+
+$('bk-import').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  // [SECURITY H7] 巨大ファイルはパース前にリジェクト
+  if (file.size > 10 * 1024 * 1024) { alert('読み込み失敗: ファイルが大きすぎます（10MBまで）'); e.target.value = ''; return; }
+  try {
+    const dump = JSON.parse(await file.text());
+    storage.importAll(dump, 'merge');
+    alert('読み込みました');
+    load();
+  } catch (err) { alert('読み込み失敗: ' + err.message); }
+  e.target.value = '';
+});
+
+$('clear-all').onclick = () => {
+  if (!confirm('この端末の So Dash! データをすべて削除します。よろしいですか？')) return;
+  if (!confirm('本当に削除しますか？（バックアップ推奨）')) return;
+  storage.clearAll();
+  alert('削除しました');
+  location.href = 'index.html';
+};
+
+load();
+</script>
+</body>
+</html>

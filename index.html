@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- [SECURITY H1] CSP: 外部スクリプト・外部送信を構造的に遮断。script-src の 'unsafe-inline' は既存インラインJSのため（H1b: T5前に外部.js化して 'self' のみに締める） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>So Dash! — 仲間と、記録を残しあう。</title>
+<link rel="stylesheet" href="css/main.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#FAFAF8">
+</head>
+<body>
+
+<header class="app">
+  <h1>So <span class="dash">Dash!</span></h1>
+  <span class="sub">仲間と、記録を残しあう。</span>
+</header>
+
+<main>
+
+  <!-- ══════ ① ステータス ══════ -->
+  <section id="screen-status" class="hidden">
+    <div class="card">
+      <h2>ユーザー</h2>
+      <!-- [SECURITY S3] ニックネーム推奨（本名不要）を仕様として固定 -->
+      <div class="field"><label>名前（ニックネームでOK・本名不要）</label><input type="text" id="p-name" placeholder="たろう / T.Y など"></div>
+      <div class="row">
+        <!-- [SECURITY S1 TODO] 年齢は学年区分（中1〜高3/一般）への置換を検討。生年月日は絶対に取らない -->
+        <div class="field"><label>年齢</label><input type="number" id="p-age" min="5" max="99"></div>
+        <div class="field"><label>性別</label>
+          <select id="p-gender"><option value="">—</option><option value="male">男性</option><option value="female">女性</option><option value="other">その他</option></select>
+        </div>
+      </div>
+      <div class="field"><label>所属</label><input type="text" id="p-aff" placeholder="〇〇高校 陸上部"></div>
+      <!-- [SECURITY S1] 身体データは詳細設定に格下げ。トレンド機能で使わない限り取得理由が説明できないため、将来的な削除も検討対象（TODO）。PRO でもチーム非公開固定（S12） -->
+      <details style="margin-bottom:8px">
+        <summary style="font-size:13px;color:var(--ink-3);cursor:pointer;padding:4px 0">詳細設定（身長・体重 — 端末内のみ・共有されません）</summary>
+        <div class="row" style="margin-top:6px">
+          <div class="field"><label>身長 (cm)</label><input type="number" id="p-height" step="0.1"></div>
+          <div class="field"><label>体重 (kg)</label><input type="number" id="p-weight" step="0.1"></div>
+        </div>
+      </details>
+      <p class="notice">すべて未入力でも使えます。入力すると自動保存されます。データはこの端末の中だけに保存されます。</p>
+    </div>
+
+    <div class="card">
+      <h2>フィールド（次の記録のデフォルト）</h2>
+      <div class="field"><label>天候</label>
+        <div class="chips" id="f-weather">
+          <button class="chip" data-v="sunny">☀ 晴れ</button>
+          <button class="chip" data-v="cloudy">☁ 曇り</button>
+          <button class="chip" data-v="rainy">☔ 雨</button>
+        </div>
+      </div>
+      <div class="field"><label>競技場名</label><input type="text" id="f-venue" placeholder="〇〇競技場"></div>
+      <div class="field"><label>路面</label>
+        <div class="chips" id="f-surface">
+          <button class="chip" data-v="tartan">タータン</button>
+          <button class="chip" data-v="road">ロード</button>
+          <button class="chip" data-v="ground">グラウンド</button>
+        </div>
+      </div>
+      <div class="field"><label>風 (m/s)</label><input type="number" id="f-wind" step="0.1" placeholder="1.2"></div>
+    </div>
+
+    <div class="card">
+      <h2>ギア</h2>
+      <div id="gear-list"></div>
+      <div class="row">
+        <div class="field"><label>メーカー</label><input type="text" id="g-maker"></div>
+        <div class="field"><label>シューズ名</label><input type="text" id="g-model"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>分類</label>
+          <select id="g-cat"><option value="">—</option><option value="spike">スパイク</option><option value="running">ランニング</option><option value="school">学校指定靴</option></select>
+        </div>
+        <div class="field"><label>サイズ</label><select id="g-size"></select></div>
+      </div>
+      <button class="btn small" id="g-add">＋ ギアを追加</button>
+    </div>
+
+    <div class="card">
+      <h2>強化練習期間</h2>
+      <div id="period-list"></div>
+      <div class="field"><label>期間名</label><input type="text" id="pd-name" placeholder="2026 夏強化練習"></div>
+      <div class="row">
+        <div class="field"><label>開始日</label><input type="date" id="pd-start"></div>
+        <div class="field"><label>終了日</label><input type="date" id="pd-end"></div>
+      </div>
+      <button class="btn small" id="pd-add">＋ 期間を追加</button>
+    </div>
+
+    <div class="card">
+      <h2>ツール</h2>
+      <a class="btn wide" href="timer.html">⏱ 計測画面を開く（仲間を計測）</a>
+      <div style="height:8px"></div>
+      <a class="btn wide" href="admin.html">🗂 管理者ツール（データ管理）</a>
+    </div>
+  </section>
+
+  <!-- ══════ ② 記録 ══════ -->
+  <section id="screen-record">
+    <div class="chips" id="event-chips" style="margin-bottom:12px"></div>
+
+    <div class="time-setting">
+      <div class="ts base" id="ts-base"><div class="lbl">基準タイム</div><div class="val mono" id="ts-base-v">—</div></div>
+      <div class="ts target" id="ts-target"><div class="lbl">目標タイム</div><div class="val mono" id="ts-target-v">—</div></div>
+      <button class="btn" id="btn-best" style="min-width:76px">📈 best</button>
+    </div>
+
+    <div id="record-input">
+      <div class="seg" id="method-seg">
+        <button data-m="manual" class="on">手入力</button>
+        <button data-m="self">自己計測</button>
+        <button data-m="paste">貼り付け</button>
+      </div>
+
+      <div class="card" id="panel-manual">
+        <div class="row">
+          <div class="field"><label>日付</label><input type="date" id="m-date"></div>
+          <div class="field"><label>競技場</label><input type="text" id="m-venue"></div>
+        </div>
+        <div id="m-splits"></div>
+        <div class="row" style="align-items:center;margin:8px 0">
+          <span class="notice">総タイム</span>
+          <strong class="mono" id="m-total" style="font-size:20px;text-align:right">0:00.00</strong>
+        </div>
+        <button class="btn primary wide" id="m-save">保存してグラフを見る</button>
+      </div>
+
+      <div class="card hidden" id="panel-self">
+        <p class="notice" style="margin-bottom:10px">計測画面（3分割ボタン）で計ります。計測はこの端末でも、仲間の端末でもOK。</p>
+        <a class="btn accent wide" href="timer.html">⏱ 計測画面を開く</a>
+      </div>
+
+      <div class="card hidden" id="panel-paste">
+        <div class="field">
+          <label>仲間から送られたテキストをここにコピペ</label>
+          <textarea id="paste-text" placeholder="🏃So Dash! で始まるテキストをそのまま貼り付け"></textarea>
+        </div>
+        <button class="btn primary wide" id="paste-load">読み込む</button>
+        <div id="paste-result"></div>
+      </div>
+
+      <div class="card hidden" id="panel-chart">
+        <h2 id="chart-title">結果</h2>
+        <div id="race-chart"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="btn-copy-share">📋 コピーして共有</button>
+          <button class="btn" id="btn-close-chart">閉じる</button>
+        </div>
+        <p class="notice" id="share-hint" style="margin-top:6px"></p>
+      </div>
+    </div>
+
+    <!-- best -->
+    <div id="record-best" class="hidden">
+      <div class="best-header" id="alltime-best"></div>
+      <div class="seg" id="gran-seg">
+        <button data-g="day">day</button>
+        <button data-g="week" class="on">week</button>
+        <button data-g="month">month</button>
+        <button data-g="year">year</button>
+      </div>
+      <div class="nav-date">
+        <button id="nav-prev">‹</button>
+        <span class="cur" id="nav-cur"></span>
+        <button id="nav-next">›</button>
+      </div>
+      <div class="card">
+        <div id="trend-chart"></div>
+        <div id="period-chip"></div>
+      </div>
+      <div class="card hidden" id="day-panel">
+        <h2 id="day-title"></h2>
+        <div id="day-list"></div>
+      </div>
+      <button class="btn wide" id="btn-back-record">← 記録に戻る</button>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabs">
+  <button id="tab-status"><span class="ic">👤</span>ステータス</button>
+  <button id="tab-record" class="on"><span class="ic">⏱</span>記録</button>
+</nav>
+
+<div id="dialog-root"></div>
+
+<script type="module" src="js/app.js"></script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
